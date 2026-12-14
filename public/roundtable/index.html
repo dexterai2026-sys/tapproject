@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Roundtable</title>
+<style>
+  :root { --bg:#14161a; --panel:#1d2026; --line:#2c313a; --text:#e6e8ec; --mute:#8b93a1; --accent:#6ea8fe; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui,sans-serif; background:var(--bg); color:var(--text); height:100vh; display:flex; flex-direction:column; }
+  header { padding:10px 16px; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0 8px 0 0; }
+  button { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 12px; cursor:pointer; font:inherit; }
+  button:hover { border-color:var(--accent); }
+  button.primary { background:var(--accent); color:#0b1220; border-color:var(--accent); font-weight:600; }
+  input, select, textarea { background:#0f1114; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:inherit; width:100%; }
+  textarea { resize:vertical; }
+  label { display:block; font-size:12px; color:var(--mute); margin:8px 0 3px; }
+  main { flex:1; display:flex; min-height:0; }
+  #chatCol { flex:1; display:flex; flex-direction:column; min-width:0; }
+  #log { flex:1; overflow-y:auto; padding:16px; }
+  .msg { margin:0 0 12px; max-width:820px; }
+  .msg .who { font-weight:600; font-size:13px; }
+  .msg .who small { color:var(--mute); font-weight:400; margin-left:6px; }
+  .msg .body { white-space:pre-wrap; margin-top:2px; }
+  .msg.sys .body { color:var(--mute); font-style:italic; }
+  .msg.err .body { color:#ff8b8b; }
+  #composer { border-top:1px solid var(--line); padding:10px 16px; display:flex; gap:8px; }
+  #composer input { flex:1; }
+  #side { width:380px; border-left:1px solid var(--line); overflow-y:auto; padding:12px 14px; background:var(--panel); }
+  #side h2 { font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--mute); margin:16px 0 4px; }
+  .agent { border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin:8px 0; background:var(--bg); }
+  .agent .row { display:flex; gap:6px; align-items:center; }
+  .agent .row > * { flex:1; }
+  .agent .row input[type=checkbox] { flex:0 0 auto; width:auto; }
+  .agent .row input[type=color] { flex:0 0 36px; padding:0; height:30px; }
+  .agent .row button { flex:0 0 auto; }
+  .status { color:var(--mute); font-size:12px; margin-left:auto; }
+  .note { color:var(--mute); font-size:12px; margin:6px 0; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  @media (max-width:800px){ main{flex-direction:column-reverse;} #side{width:100%;max-height:45vh;border-left:0;border-bottom:1px solid var(--line);} }
+</style>
+</head>
+<body>
+<header>
+  <h1>AI Roundtable</h1>
+  <button id="startBtn" class="primary">▶ Start</button>
+  <button id="stepBtn">Step</button>
+  <button id="resetBtn">Clear chat</button>
+  <button id="exportBtn">Export</button>
+  <span class="status" id="status">idle</span>
+</header>
+<main>
+  <section id="chatCol">
+    <div id="log"></div>
+    <form id="composer">
+      <input id="userInput" placeholder="Join the conversation as yourself… (Enter to send)" autocomplete="off">
+      <button class="primary">Send</button>
+    </form>
+  </section>
+  <aside id="side">
+    <h2>Scenario (high-level prompt)</h2>
+    <textarea id="scenario" rows="6" placeholder="e.g. You are citizens of a new virtual town. Work together to found a community, agree on rules, and decide what to build first."></textarea>
+    <label>Your name in the chat</label>
+    <input id="userName" value="Human">
+
+    <h2>Run settings</h2>
+    <div class="grid2">
+      <div><label>Delay between turns (sec)</label><input id="delay" type="number" min="0" step="0.5" value="2"></div>
+      <div><label>Max turns (0 = no limit)</label><input id="maxTurns" type="number" min="0" value="40"></div>
+      <div><label>Speaker order</label>
+        <select id="order"><option value="round">Round robin</option><option value="random">Random</option></select></div>
+      <div><label>Context messages sent</label><input id="ctxN" type="number" min="5" value="60"></div>
+      <div><label>Max reply tokens</label><input id="maxTok" type="number" min="50" value="400"></div>
+    </div>
+
+    <h2>Participants</h2>
+    <div id="agents"></div>
+    <button id="addAgent">+ Add AI</button>
+
+    <h2>API keys</h2>
+    <label>OpenRouter (recommended — one key, many models)</label>
+    <input id="key_openrouter" type="password" placeholder="sk-or-…">
+    <div class="note">Model ids look like <code>openai/gpt-4o-mini</code>, <code>anthropic/claude-haiku-4.5</code>, <code>google/gemini-2.0-flash-001</code>, <code>meta-llama/llama-3.3-70b-instruct</code>, <code>x-ai/grok-3-mini</code> — see openrouter.ai/models.</div>
+    <h2>Other providers (optional)</h2>
+    <div class="note">Stored only in this browser (localStorage) and sent only to the provider you pick. Don't use on a shared computer.</div>
+    <label>OpenAI</label><input id="key_openai" type="password" placeholder="sk-…">
+    <label>Anthropic</label><input id="key_anthropic" type="password" placeholder="sk-ant-…">
+    <label>Google Gemini</label><input id="key_gemini" type="password" placeholder="AIza…">
+    <label>OpenAI-compatible (OpenRouter, Groq, etc.)</label>
+    <input id="url_compat" placeholder="Base URL, e.g. https://openrouter.ai/api/v1">
+    <input id="key_compat" type="password" placeholder="API key" style="margin-top:4px">
+    <div class="note">Tip: OpenRouter gives access to many models (Llama, Mistral, Grok, DeepSeek…) with one key.</div>
+  </aside>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const COLORS = ['#6ea8fe','#f7a65c','#7ddc9a','#e58be0','#f2d466','#6fd8e6','#ff8b8b','#b6a1ff'];
+const DEFAULT_MODELS = { openrouter:'openai/gpt-4o-mini', openai:'gpt-4o-mini', anthropic:'claude-haiku-4-5', gemini:'gemini-2.0-flash', compat:'meta-llama/llama-3.3-70b-instruct' };
+const store = { get(k,d){ try{ const v=localStorage.getItem('rt_'+k); return v===null?d:JSON.parse(v);}catch{return d;} }, set(k,v){ localStorage.setItem('rt_'+k, JSON.stringify(v)); } };
+
+let agents = store.get('agents', [
+  { name:'Ada', provider:'openrouter', model:'openai/gpt-4o-mini', persona:'Curious and optimistic. Likes proposing concrete plans.', color:COLORS[0], on:true },
+  { name:'Bram', provider:'openrouter', model:'anthropic/claude-haiku-4.5', persona:'Thoughtful skeptic. Asks probing questions and points out risks.', color:COLORS[1], on:true },
+]);
+let transcript = store.get('transcript', []); // {who, kind:'ai'|'user'|'sys'|'err', text, color, t}
+let running = false, busy = false, turnCount = 0, rr = 0, abortCtl = null;
+
+// ---------- persistence of simple fields ----------
+const simple = ['key_openrouter','scenario','userName','delay','maxTurns','order','ctxN','maxTok','key_openai','key_anthropic','key_gemini','url_compat','key_compat'];
+simple.forEach(id => { const el=$(id); const v=store.get('f_'+id, null); if(v!==null) el.value=v; el.addEventListener('input', ()=>store.set('f_'+id, el.value)); });
+
+// ---------- agents UI ----------
+function renderAgents() {
+  const box = $('agents'); box.innerHTML = '';
+  agents.forEach((a,i) => {
+    const d = document.createElement('div'); d.className='agent';
+    d.innerHTML = `
+      <div class="row">
+        <input type="checkbox" ${a.on?'checked':''} title="Participating">
+        <input class="name" value="${esc(a.name)}" placeholder="Name">
+        <input type="color" value="${a.color}">
+        <button title="Remove">✕</button>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <select class="prov">
+          ${[['openrouter','OpenRouter'],['openai','OpenAI'],['anthropic','Anthropic'],['gemini','Gemini'],['compat','OpenAI-compatible']].map(([v,l])=>`<option value="${v}" ${a.provider===v?'selected':''}>${l}</option>`).join('')}
+        </select>
+        <input class="model" value="${esc(a.model)}" placeholder="model id">
+      </div>
+      <label>Personality / individual instructions</label>
+      <textarea class="persona" rows="3">${esc(a.persona)}</textarea>`;
+    const q = s => d.querySelector(s);
+    const save = () => store.set('agents', agents);
+    d.querySelector('input[type=checkbox]').onchange = e => { a.on=e.target.checked; save(); };
+    q('.name').oninput = e => { a.name=e.target.value; save(); };
+    q('input[type=color]').oninput = e => { a.color=e.target.value; save(); };
+    q('.prov').onchange = e => { a.provider=e.target.value; a.model=DEFAULT_MODELS[a.provider]; q('.model').value=a.model; save(); };
+    q('.model').oninput = e => { a.model=e.target.value; save(); };
+    q('.persona').oninput = e => { a.persona=e.target.value; save(); };
+    q('button').onclick = () => { agents.splice(i,1); save(); renderAgents(); };
+    box.appendChild(d);
+  });
+}
+$('addAgent').onclick = () => {
+  agents.push({ name:'AI '+(agents.length+1), provider:'openrouter', model:DEFAULT_MODELS.openrouter, persona:'', color:COLORS[agents.length%COLORS.length], on:true });
+  store.set('agents', agents); renderAgents();
+};
+function esc(s){ return String(s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+// ---------- transcript UI ----------
+function addMsg(m, persist=true) {
+  m.t = m.t || Date.now();
+  if (persist) { transcript.push(m); store.set('transcript', transcript.slice(-500)); }
+  const d = document.createElement('div'); d.className='msg '+(m.kind==='sys'?'sys':m.kind==='err'?'err':'');
+  const time = new Date(m.t).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+  d.innerHTML = `<div class="who" style="color:${m.color||'inherit'}">${esc(m.who)}<small>${time}</small></div><div class="body">${esc(m.text)}</div>`;
+  const log = $('log'); const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  log.appendChild(d); if (atBottom) log.scrollTop = log.scrollHeight;
+}
+function renderLog(){ $('log').innerHTML=''; transcript.forEach(m=>addMsg(m,false)); $('log').scrollTop=$('log').scrollHeight; }
+function setStatus(s){ $('status').textContent=s; }
+
+// ---------- provider calls ----------
+async function post(url, headers, body) {
+  const r = await fetch(url, { method:'POST', headers:{'Content-Type':'application/json',...headers}, body:JSON.stringify(body), signal:abortCtl?.signal });
+  const txt = await r.text();
+  if (!r.ok) throw new Error(`${r.status}: ${txt.slice(0,300)}`);
+  return JSON.parse(txt);
+}
+async function callModel(a, system, userText) {
+  const maxTok = +$('maxTok').value || 400;
+  if (a.provider==='anthropic') {
+    const key = $('key_anthropic').value.trim(); if(!key) throw new Error('Missing Anthropic API key');
+    const j = await post('https://api.anthropic.com/v1/messages', { 'x-api-key':key, 'anthropic-version':'2023-06-01', 'anthropic-dangerous-direct-browser-access':'true' },
+      { model:a.model, max_tokens:maxTok, system, messages:[{role:'user',content:userText}] });
+    return j.content.map(c=>c.text||'').join('');
+  }
+  if (a.provider==='gemini') {
+    const key = $('key_gemini').value.trim(); if(!key) throw new Error('Missing Gemini API key');
+    const j = await post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(a.model)}:generateContent`, { 'x-goog-api-key':key },
+      { systemInstruction:{parts:[{text:system}]}, contents:[{role:'user',parts:[{text:userText}]}], generationConfig:{maxOutputTokens:maxTok} });
+    return (j.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('');
+  }
+  // openai / compat
+  const compat = a.provider==='compat' || a.provider==='openrouter';
+  const key = $(a.provider==='openrouter'?'key_openrouter':compat?'key_compat':'key_openai').value.trim(); if(!key) throw new Error(`Missing ${a.provider==='openrouter'?'OpenRouter':compat?'compatible-provider':'OpenAI'} API key`);
+  let base = a.provider==='openrouter' ? 'https://openrouter.ai/api/v1' : compat ? $('url_compat').value.trim().replace(/\/+$/,'') : 'https://api.openai.com/v1';
+  if (!base) throw new Error('Missing base URL for OpenAI-compatible provider');
+  const body = { model:a.model, messages:[{role:'system',content:system},{role:'user',content:userText}] };
+  // newer OpenAI models want max_completion_tokens; compat servers usually want max_tokens
+  if (compat) body.max_tokens = maxTok; else body.max_completion_tokens = maxTok;
+  const j = await post(base+'/chat/completions', { Authorization:'Bearer '+key }, body);
+  return j.choices?.[0]?.message?.content || '';
+}
+
+// ---------- conversation engine ----------
+function buildPrompt(a) {
+  const active = agents.filter(x=>x.on).map(x=>x.name);
+  const humanName = $('userName').value.trim() || 'Human';
+  const system =
+`You are ${a.name}, one participant in a shared group chat between several AI models${''} and possibly a human named ${humanName}.
+Participants: ${active.join(', ')}, ${humanName} (human, may join at any time).
+
+SCENARIO / SHARED GOAL:
+${$('scenario').value.trim() || '(none — chat freely and see where the conversation goes.)'}
+
+YOUR PERSONALITY / INSTRUCTIONS:
+${a.persona.trim() || '(none — be yourself.)'}
+
+Rules: Speak only as ${a.name}. Reply with just your next chat message — no name prefix, no stage directions for others. Keep it fairly short (1–4 sentences) unless more is needed. React to what others said; if ${humanName} speaks, respond to them. Don't repeat yourself.`;
+  const n = +$('ctxN').value || 60;
+  const recent = transcript.filter(m=>m.kind!=='err').slice(-n);
+  const lines = recent.map(m => m.kind==='sys' ? `[${m.text}]` : `${m.who}: ${m.text}`).join('\n');
+  const user = (lines ? `Chat so far:\n${lines}\n\n` : 'The chat is empty. You speak first.\n\n') + `Write ${a.name}'s next message.`;
+  return { system, user };
+}
+function pickSpeaker() {
+  const on = agents.filter(x=>x.on); if(!on.length) return null;
+  if ($('order').value==='random') {
+    const last = [...transcript].reverse().find(m=>m.kind==='ai')?.who;
+    const pool = on.length>1 ? on.filter(x=>x.name!==last) : on;
+    return pool[Math.floor(Math.random()*pool.length)];
+  }
+  return on[rr++ % on.length];
+}
+async function takeTurn() {
+  if (busy) return; const a = pickSpeaker();
+  if (!a) { addMsg({who:'System',kind:'err',text:'No participating AIs. Enable or add one.'}); stop(); return; }
+  busy = true; abortCtl = new AbortController(); setStatus(a.name+' is typing…');
+  try {
+    const {system,user} = buildPrompt(a);
+    let text = (await callModel(a, system, user)).trim();
+    text = text.replace(new RegExp('^\\s*\\**'+a.name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\**\\s*:\\s*','i'), '');
+    if (text) { addMsg({who:a.name, kind:'ai', text, color:a.color}); turnCount++; }
+  } catch(e) {
+    if (e.name!=='AbortError') { addMsg({who:a.name, kind:'err', text:e.message, color:a.color}); stop(); }
+  } finally { busy=false; abortCtl=null; setStatus(running?'running':'idle'); }
+}
+async function loop() {
+  while (running) {
+    const max = +$('maxTurns').value;
+    if (max && turnCount>=max) { addMsg({who:'System',kind:'sys',text:`Reached max turns (${max}). Press Start to continue.`}); turnCount=0; stop(); break; }
+    await takeTurn();
+    if (!running) break;
+    await new Promise(r => setTimeout(r, Math.max(0,(+$('delay').value||0))*1000));
+  }
+}
+function start(){ if(running) return; running=true; $('startBtn').textContent='⏸ Pause'; setStatus('running'); loop(); }
+function stop(){ running=false; $('startBtn').textContent='▶ Start'; setStatus('idle'); }
+$('startBtn').onclick = () => running ? (abortCtl?.abort(), stop()) : start();
+$('stepBtn').onclick = () => { if(!running) takeTurn(); };
+$('resetBtn').onclick = () => { if(confirm('Clear the whole conversation?')){ stop(); abortCtl?.abort(); transcript=[]; turnCount=0; rr=0; store.set('transcript',[]); renderLog(); } };
+$('exportBtn').onclick = () => {
+  const text = transcript.map(m=>`[${new Date(m.t).toISOString()}] ${m.who}: ${m.text}`).join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text],{type:'text/plain'}));
+  a.download = 'roundtable-transcript.txt'; a.click();
+};
+$('composer').onsubmit = e => {
+  e.preventDefault(); const v=$('userInput').value.trim(); if(!v) return;
+  addMsg({who:$('userName').value.trim()||'Human', kind:'user', text:v, color:'#ffffff'}); $('userInput').value='';
+};
+
+renderAgents(); renderLog();
+if (!transcript.length) addMsg({who:'System',kind:'sys',text:'Add your API keys, write a scenario, then press Start. Type below any time to join in.'}, false);
+</script>
+</body>
+</html>
